@@ -7,18 +7,29 @@ function hoje() {
 }
 
 function carregar() {
-  const texto = localStorage.getItem(CHAVE);
-  return texto ? JSON.parse(texto) : [];
+  try {
+    const texto = localStorage.getItem(CHAVE);
+    return texto ? JSON.parse(texto) : [];
+  } catch (erro) {
+    console.log('Erro ao ler os registros salvos:', erro);
+    return [];
+  }
 }
 
 function salvar(lista) {
   localStorage.setItem(CHAVE, JSON.stringify(lista));
 }
 
-let registros = carregar().filter((r) => r.dia === hoje());
+// "todos" guarda o histórico completo; "registrosDeHoje()" filtra só o dia atual
+let todos = carregar();
+
+function registrosDeHoje() {
+  return todos.filter((r) => r.dia === hoje());
+}
+
 function quemEstaDentro() {
   const dentro = new Map();
-  registros.forEach((r) => {
+  registrosDeHoje().forEach((r) => {
     if (r.tipo === 'entrada') {
       dentro.set(r.matricula, r.nome);
     } else {
@@ -27,21 +38,23 @@ function quemEstaDentro() {
   });
   return dentro;
 }
+
 function mostrar() {
+  const registros = registrosDeHoje();
   const dentro = quemEstaDentro();
   const entradas = registros.filter((r) => r.tipo === 'entrada').length;
   const saidas = registros.length - entradas;
-  
+
   document.querySelector('#total-entradas').textContent = entradas;
   document.querySelector('#total-saidas').textContent = saidas;
   document.querySelector('#total-dentro').textContent = dentro.size;
   document.querySelector('#contador-dentro').textContent = dentro.size;
-  
+
   const porcento = Math.min(100, Math.round((dentro.size / LOTACAO) * 100));
   const barra = document.querySelector('#barra-lotacao');
   barra.style.width = porcento + '%';
   barra.classList.toggle('cheio', porcento >= 80);
-  
+
   const lista = document.querySelector('#lista-registros');
   lista.innerHTML = '';
   if (registros.length === 0) {
@@ -59,6 +72,7 @@ function mostrar() {
     lista.appendChild(item);
   });
 }
+
 const form = document.querySelector('#form-registro');
 const mensagem = document.querySelector('#mensagem');
 
@@ -67,13 +81,26 @@ function avisar(texto, tipo) {
   mensagem.className = 'mensagem ' + tipo;
 }
 
+// Plano B para navegadores antigos que não têm evento.submitter
+let ultimoBotao = 'entrada';
+form.querySelectorAll('button[value]').forEach((botao) => {
+  botao.addEventListener('click', () => {
+    ultimoBotao = botao.value;
+  });
+});
+
 form.addEventListener('submit', (evento) => {
   evento.preventDefault();
-  const tipo = evento.submitter ? evento.submitter.value : 'entrada';
+  const tipo = evento.submitter ? evento.submitter.value : ultimoBotao;
   const matricula = form.matricula.value.trim();
   const nomeDigitado = form.nome.value.trim();
   const dentro = quemEstaDentro();
-  
+
+  if (matricula === '') {
+    avisar('Digite a matrícula.', 'erro');
+    return;
+  }
+
   if (tipo === 'entrada') {
     if (dentro.has(matricula)) {
       avisar(`A matrícula ${matricula} já está dentro do refeitório.`, 'erro');
@@ -91,68 +118,25 @@ form.addEventListener('submit', (evento) => {
     avisar(`Não há entrada registrada hoje para a matrícula ${matricula}.`, 'erro');
     return;
   }
-  
+
   const nome = tipo === 'entrada' ? nomeDigitado : dentro.get(matricula);
-  registros.push({
+  todos.push({
     matricula: matricula,
     nome: nome,
     tipo: tipo,
     dia: hoje(),
     hora: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
   });
-  salvar(registros);
+  salvar(todos);
   mostrar();
   avisar(tipo === 'entrada' ? `✅ Entrada de ${nome} registrada.` : `👋 Saída de ${nome} registrada.`, 'ok');
   form.reset();
   form.matricula.focus();
 });
-const form = document.querySelector('#form-registro');
-const mensagem = document.querySelector('#mensagem');
 
-function avisar(texto, tipo) {
-  mensagem.textContent = texto;
-  mensagem.className = 'mensagem ' + tipo;
-}
+// Mostra os dados assim que a página abre
+mostrar();
 
-form.addEventListener('submit', (evento) => {
-  evento.preventDefault();
-  const tipo = evento.submitter ? evento.submitter.value : 'entrada';
-  const matricula = form.matricula.value.trim();
-  const nomeDigitado = form.nome.value.trim();
-  const dentro = quemEstaDentro();
-  
-  if (tipo === 'entrada') {
-    if (dentro.has(matricula)) {
-      avisar(`A matrícula ${matricula} já está dentro do refeitório.`, 'erro');
-      return;
-    }
-    if (nomeDigitado === '') {
-      avisar('Digite o nome do aluno para registrar a entrada.', 'erro');
-      return;
-    }
-    if (dentro.size >= LOTACAO) {
-      avisar('Refeitório lotado! Aguarde alguém sair.', 'erro');
-      return;
-    }
-  } else if (!dentro.has(matricula)) {
-    avisar(`Não há entrada registrada hoje para a matrícula ${matricula}.`, 'erro');
-    return;
-  }
-  
-  const nome = tipo === 'entrada' ? nomeDigitado : dentro.get(matricula);
-  registros.push({
-    matricula: matricula,
-    nome: nome,
-    tipo: tipo,
-    dia: hoje(),
-    hora: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-  });
-  salvar(registros);
-  mostrar();
-  avisar(tipo === 'entrada' ? `✅ Entrada de ${nome} registrada.` : `👋 Saída de ${nome} registrada.`, 'ok');
-  form.reset();
-  form.matricula.focus();
-});
 // ===== PWA: registrar o service worker =====
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
@@ -161,30 +145,37 @@ if ('serviceWorker' in navigator) {
       .catch((erro) => console.log('❌ Erro no service worker:', erro));
   });
 }
+
 // ===== PWA: convite de instalação (Android e computador) =====
 let pedidoInstalacao = null;
 const convite = document.querySelector('#convite');
+const botaoInstalar = document.querySelector('#botao-instalar');
+const botaoDepois = document.querySelector('#botao-depois');
 
 window.addEventListener('beforeinstallprompt', (evento) => {
   evento.preventDefault();
   pedidoInstalacao = evento;
-  convite.hidden = false;
+  if (convite) convite.hidden = false;
 });
 
-document.querySelector('#botao-instalar').addEventListener('click', async () => {
-  convite.hidden = true;
-  if (!pedidoInstalacao) return;
-  pedidoInstalacao.prompt();
-  await pedidoInstalacao.userChoice;
-  pedidoInstalacao = null;
-});
+if (botaoInstalar) {
+  botaoInstalar.addEventListener('click', async () => {
+    if (convite) convite.hidden = true;
+    if (!pedidoInstalacao) return;
+    pedidoInstalacao.prompt();
+    await pedidoInstalacao.userChoice;
+    pedidoInstalacao = null;
+  });
+}
 
-document.querySelector('#botao-depois').addEventListener('click', () => {
-  convite.hidden = true;
-});
+if (botaoDepois) {
+  botaoDepois.addEventListener('click', () => {
+    if (convite) convite.hidden = true;
+  });
+}
 
 window.addEventListener('appinstalled', () => {
-  convite.hidden = true;
+  if (convite) convite.hidden = true;
   console.log('🎉 App instalado!');
 });
 
@@ -192,11 +183,14 @@ window.addEventListener('appinstalled', () => {
 const ehIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
 const jaInstalado = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const avisoIOS = document.querySelector('#aviso-ios');
+const botaoFecharIOS = document.querySelector('#botao-fechar-ios');
 
-if (ehIOS && !jaInstalado) {
+if (avisoIOS && ehIOS && !jaInstalado) {
   avisoIOS.hidden = false;
 }
 
-document.querySelector('#botao-fechar-ios').addEventListener('click', () => {
-  avisoIOS.hidden = true;
-});
+if (botaoFecharIOS) {
+  botaoFecharIOS.addEventListener('click', () => {
+    if (avisoIOS) avisoIOS.hidden = true;
+  });
+}
