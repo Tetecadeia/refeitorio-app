@@ -137,6 +137,27 @@ form.addEventListener('submit', (evento) => {
 // Mostra os dados assim que a página abre
 mostrar();
 
+// ===== Botão "Zerar registros do dia" =====
+const botaoZerar = document.querySelector('#zerar');
+if (botaoZerar) {
+  botaoZerar.addEventListener('click', () => {
+    if (!confirm('Apagar todos os registros de hoje?')) return;
+    todos = todos.filter((r) => r.dia !== hoje());
+    salvar(todos);
+    mostrar();
+    avisar('Registros de hoje apagados.', 'ok');
+  });
+}
+
+// ===== Prato de hoje (segunda a sexta) =====
+const diaSemana = new Date().getDay(); // 0 = domingo, 6 = sábado
+const cardapioHoje = document.querySelector(`.dia-cardapio[data-dia="${diaSemana}"]`);
+const pratoHoje = document.querySelector('#prato-hoje');
+if (cardapioHoje && pratoHoje) {
+  pratoHoje.textContent = cardapioHoje.querySelector('.prato').textContent;
+  cardapioHoje.classList.add('hoje');
+}
+
 // ===== PWA: registrar o service worker =====
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
